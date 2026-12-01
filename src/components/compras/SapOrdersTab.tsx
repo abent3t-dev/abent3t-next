@@ -10,6 +10,7 @@ import { PURCHASE_ADMIN_ROLES } from '@/types/auth';
 import type { PaginatedResponse } from '@/types/pagination';
 import {
   SAP_STATUS_OPTIONS,
+  SapPoDescriptionSource,
   SapPurchaseOrder,
   SapSummary,
   buyerLabel,
@@ -68,6 +69,10 @@ import type { ColumnConfigs } from '@/lib/column-filters';
  * el número exacto (`initialDocNum` → `doc_num`, chip que se puede quitar);
  * con la búsqueda libre también salían la OC cuyo DocEntry es ese número y
  * las que lo traen como subcadena.
+ *
+ * Pedido de Ingrid (2026-12-01): columna "Descripción" con filtro, en la
+ * búsqueda y en el Excel, como en Órdenes Maximo. La arma el api: la de la
+ * PO de Maximo (migradas), los Comentarios o la de la primera línea.
  */
 
 const ORIGIN_OPTIONS: Array<{ value: 'sap' | 'maximo' | ''; label: string }> = [
@@ -86,6 +91,7 @@ const COLUMNS: ColumnConfigs = {
   // G1: la barra del top de Reportes filtra por moneda (sin encabezado propio)
   moneda: { label: 'Moneda', type: 'text' },
   numero: { label: 'Número', type: 'text' },
+  descripcion: { label: 'Descripción', type: 'text' },
   // I2 (2026-09-30): la PO de Maximo de la migrada, igual que en Expeditación
   po_maximo: { label: 'PO Maximo', type: 'text', emptyLabel: '(Sin PO de Maximo)' },
   origen: { label: 'Origen', type: 'text', format: (v) => ORIGIN_LABELS[v] ?? v },
@@ -127,6 +133,18 @@ const PAGE_SIZE = 15;
 
 const dash = (value: string | number | null | undefined) =>
   value === null || value === undefined || value === '' ? '—' : String(value);
+
+/** De dónde salió la descripción (va en el título de la celda). */
+const DESCRIPTION_SOURCE: Record<SapPoDescriptionSource, string> = {
+  maximo: 'descripción de la PO de Maximo',
+  comentarios: 'Comentarios de la OC',
+  linea: 'descripción de la primera línea',
+};
+
+const descriptionTitle = (po: SapPurchaseOrder) =>
+  po.description
+    ? `${po.description}${po.description_source ? `\n(${DESCRIPTION_SOURCE[po.description_source]})` : ''}`
+    : undefined;
 
 const formatMoney = (amount: number | null, currency: string | null) => {
   if (amount === null) return '—';
@@ -328,7 +346,7 @@ export default function SapOrdersTab({
             type="text"
             value={search}
             onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-            placeholder="Número, proveedor o solicitante..."
+            placeholder="Número, proveedor, solicitante o descripción..."
             className="flex-1 min-w-48 px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#52AF32] focus:border-[#52AF32] text-gray-900 placeholder:text-gray-400"
           />
           <StatusMultiSelect
@@ -441,6 +459,7 @@ export default function SapOrdersTab({
                   <thead className="bg-[#424846]">
                     <tr>
                       <FilterTh column="numero" className="px-3 py-3">Número</FilterTh>
+                      <FilterTh column="descripcion" className="px-3 py-3" title="La de la PO de Maximo en las migradas; en las demás, los Comentarios de la OC o, si no dicen qué se compra, la de su primera línea">Descripción</FilterTh>
                       <FilterTh column="po_maximo" className="px-3 py-3" title="PO de Maximo de las OC que la integración creó en SAP">PO Maximo</FilterTh>
                       <FilterTh column="origen" className="px-3 py-3" title="SAP: capturada en SAP. Migrada de Maximo: creada por la integración con el PO de Maximo">Origen</FilterTh>
                       <FilterTh column="proveedor" className="px-3 py-3">Proveedor</FilterTh>
@@ -473,6 +492,7 @@ export default function SapOrdersTab({
                           <td className="px-3 py-3">
                             <span className="font-mono font-medium text-[#222D59]">{dash(po.doc_num)}</span>
                           </td>
+                          <td className="px-3 py-3 text-sm text-gray-900 max-w-36 truncate" title={descriptionTitle(po)}>{dash(po.description)}</td>
                           <td className="px-3 py-3 whitespace-nowrap">
                             {po.maximo_ponum ? (
                               <span className="font-mono text-sm text-[#8a6a10]">{po.maximo_ponum}</span>
@@ -531,7 +551,7 @@ export default function SapOrdersTab({
                     })}
                     {orders.length === 0 && (
                       <tr>
-                        <td colSpan={13} className="px-4 py-8 text-center text-gray-500">
+                        <td colSpan={14} className="px-4 py-8 text-center text-gray-500">
                           No hay órdenes de SAP que coincidan con los filtros
                         </td>
                       </tr>

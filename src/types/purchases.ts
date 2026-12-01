@@ -1623,9 +1623,20 @@ export interface SapPurchaseOrder {
   /** E4: comprador de Maximo (OC migrada) o quién la capturó (`capturo`). */
   buyer_name: string | null;
   buyer_kind: BuyerKind;
+  /**
+   * Pedido de Ingrid (2026-12-01): qué se compra. La de su PO de Maximo
+   * (migrada), sus Comentarios sin lo que agrega SAP ni referencias a una
+   * PO, o la de su primera línea. null = ninguna; ausente con el api
+   * anterior.
+   */
+  description?: string | null;
+  description_source?: SapPoDescriptionSource | null;
   last_changed_at: string | null;
   last_seen_at: string;
 }
+
+/** De dónde salió la descripción de la OC de SAP. */
+export type SapPoDescriptionSource = 'maximo' | 'comentarios' | 'linea';
 
 export interface SapPurchaseRequest {
   id: string;
