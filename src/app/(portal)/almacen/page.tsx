@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
 import { PieChart } from '@/components/charts/PieChart';
 import { KpiCard } from '@/components/dashboard/KpiCard';
@@ -9,17 +9,28 @@ import AlmacenDevoluciones from '@/components/almacen/AlmacenDevoluciones';
 import AlmacenExistencias, { SELECT } from '@/components/almacen/AlmacenExistencias';
 import AlmacenNotas from '@/components/almacen/AlmacenNotas';
 import AlmacenSinCosto from '@/components/almacen/AlmacenSinCosto';
-import { useAlmacenCorte, useAlmacenCortes, useAlmacenDevoluciones, useAlmacenExistencias } from '@/hooks/useAlmacen';
-import { cantidad, fechaCorta, fechaCorteLarga, pesos, pesosCorto } from '@/lib/almacen-format';
+import {
+  rutaConsulta,
+  rutaCorte,
+  useAlmacenConsultaRango,
+  useAlmacenCorte,
+  useAlmacenCortes,
+  useAlmacenDevoluciones,
+  useAlmacenExistencias,
+} from '@/hooks/useAlmacen';
+import { cantidad, fechaCorta, fechaCorteLarga, horaDoce, inicioMesAnterior, pesos, pesosCorto } from '@/lib/almacen-format';
 import { GRUPOS_ALMACEN, SIN_COSTO, type AlmacenArticuloMayor, type AlmacenGrupo, type AlmacenUbicacion } from '@/types/almacen';
 
 /**
- * Almacén (0026 y 0027) — Inventario al corte: el reporte que pidió Contabilidad,
- * cargado del Excel que se entregó (npm run almacen:cargar en el api). Solo
- * consulta. Versión 2 (Mariana, 25-nov): todos los almacenes con un filtro por
- * almacén o grupo, los dos tipos de cambio en sus columnas, lo que va sin costo
- * en su propia pestaña y las devoluciones sin orden de trabajo. El Excel se
- * descarga tal cual se entregó.
+ * Almacén (0026, 0027 y 0029) — Inventario al corte: el reporte que pidió
+ * Contabilidad, cargado del Excel que se entregó (npm run almacen:cargar en el
+ * api). Solo consulta. Versión 2 (Mariana, 25-nov): todos los almacenes con un
+ * filtro por almacén o grupo, los dos tipos de cambio en sus columnas, lo que
+ * va sin costo en su propia pestaña y las devoluciones sin orden de trabajo.
+ * El Excel del corte entregado se descarga tal cual.
+ * Consultas (Mariana, 2-dic): con la fecha, la hora y el minuto se ve el
+ * inventario a otro momento, hasta donde llega la lectura de Maximo cargada;
+ * el api lo calcula al momento, con el tablero, las pestañas y el Excel.
  */
 
 type Pestana = 'inventario' | 'sin-costo' | 'devoluciones';
@@ -114,11 +125,13 @@ function cuantosAlmacenes(claves: string[], ubicaciones: AlmacenUbicacion[]) {
 }
 
 function FiltroAlmacen({ ubicaciones, valor, onChange }: { ubicaciones: AlmacenUbicacion[]; valor: string; onChange: (v: string) => void }) {
+  const fuera = !!valor && !ubicaciones.some((u) => u.clave === valor || u.grupo === valor);
   return (
     <label className="flex flex-wrap items-center gap-2 text-sm text-gray-600">
       Almacén:
       <select value={valor} onChange={(e) => onChange(e.target.value)} className={`${SELECT} max-w-full`}>
         <option value="">Todos ({cuantosAlmacenes(ubicaciones.map((u) => u.clave), ubicaciones)})</option>
+        {fuera && <option value={valor}>{`${valor} (sin saldo a esta fecha)`}</option>}
         {GRUPOS_ALMACEN.map((g) => {
           const l = ubicaciones.filter((u) => u.grupo === g);
           if (!l.length) return null;
@@ -138,19 +151,125 @@ function FiltroAlmacen({ ubicaciones, valor, onChange }: { ubicaciones: AlmacenU
   );
 }
 
+const dos = (n: number) => String(n).padStart(2, '0');
+
+const FECHA = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * La fecha, la hora y el minuto del corte (Mariana, 2-dic). Solo deja elegir
+ * dentro de lo que trae la lectura de Maximo: en el último día no se pueden
+ * elegir las horas ni los minutos de después. Lo elegido se manda medio
+ * segundo después del último cambio, para no calcular cada paso (al recorrer
+ * las horas con el teclado o al escribir el año).
+ */
+function FiltroFecha({ valor, desde, hasta, onChange }: { valor: string; desde: string; hasta: string; onChange: (v: string) => void }) {
+  const ultimo = hasta.slice(0, 16),
+    primero = desde.slice(0, 16);
+  // Lo que se ve en los controles; si el valor cambia por fuera (al volver al corte entregado), se reinicia.
+  const [borrador, setBorrador] = useState(valor);
+  const [fechaTexto, setFechaTexto] = useState(valor.slice(0, 10));
+  const [anterior, setAnterior] = useState(valor);
+  if (valor !== anterior) {
+    setAnterior(valor);
+    setBorrador(valor);
+    setFechaTexto(valor.slice(0, 10));
+  }
+  const enviar = useRef(onChange);
+  useEffect(() => {
+    enviar.current = onChange;
+  });
+  useEffect(() => {
+    if (borrador === valor) return;
+    const t = setTimeout(() => enviar.current(borrador), 500);
+    return () => clearTimeout(t);
+  }, [borrador, valor]);
+
+  const fecha = borrador.slice(0, 10),
+    hora = Number(borrador.slice(11, 13)),
+    minuto = Number(borrador.slice(14, 16));
+  const enElUltimoDia = fecha === ultimo.slice(0, 10);
+  const horaMax = Number(ultimo.slice(11, 13)),
+    minutoMax = Number(ultimo.slice(14, 16));
+  /** 'AAAA-MM-DDTHH:MM'; el último día, sin pasar de la hora de la lectura. */
+  const arma = (f: string, h: number, m: number) => {
+    const v = `${f}T${dos(h)}:${dos(m)}`;
+    return v > ultimo ? ultimo : v;
+  };
+  const cambiaFecha = (texto: string) => {
+    setFechaTexto(texto);
+    // Mientras se escribe el año salen fechas a medias (0002-…, 0020-…): solo cuenta una completa y dentro del rango.
+    if (FECHA.test(texto) && texto >= primero.slice(0, 10) && texto <= ultimo.slice(0, 10)) setBorrador(arma(texto, hora, minuto));
+  };
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      <label className="flex flex-col gap-1 text-xs font-medium text-gray-600">
+        Fecha
+        <input
+          type="date"
+          value={fechaTexto}
+          min={primero.slice(0, 10)}
+          max={ultimo.slice(0, 10)}
+          onChange={(e) => cambiaFecha(e.target.value)}
+          onBlur={() => setFechaTexto(fecha)}
+          className={SELECT}
+        />
+      </label>
+      <label className="flex flex-col gap-1 text-xs font-medium text-gray-600">
+        Hora
+        <select value={hora} onChange={(e) => setBorrador(arma(fecha, Number(e.target.value), minuto))} className={SELECT}>
+          {Array.from({ length: 24 }, (_, h) => (
+            <option key={h} value={h} disabled={enElUltimoDia && h > horaMax}>
+              {horaDoce(h)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-col gap-1 text-xs font-medium text-gray-600">
+        Minuto
+        <select value={minuto} onChange={(e) => setBorrador(arma(fecha, hora, Number(e.target.value)))} className={SELECT}>
+          {Array.from({ length: 60 }, (_, m) => (
+            <option key={m} value={m} disabled={enElUltimoDia && hora === horaMax && m > minutoMax}>
+              {dos(m)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
 export default function AlmacenPage() {
   const cortesQ = useAlmacenCortes();
   const cortes = cortesQ.data ?? [];
+  const rangoQ = useAlmacenConsultaRango();
+  const rango = rangoQ.data?.disponible ? rangoQ.data : null;
   const [elegido, setElegido] = useState<string | null>(null);
+  // Una consulta a otra fecha y hora ('AAAA-MM-DDTHH:MM'); null, el corte entregado.
+  const [consulta, setConsulta] = useState<string | null>(null);
   const [ubicacion, setUbicacion] = useState('');
   const [pestana, setPestana] = useState<Pestana>('inventario');
   const id = elegido && cortes.some((c) => c.id === elegido) ? elegido : (cortes[0]?.id ?? null);
   const corteLista = cortes.find((c) => c.id === id) ?? null;
-  const ubicaciones = corteLista?.ubicaciones ?? [];
-  const filtro = ubicaciones.some((u) => u.clave === ubicacion || u.grupo === ubicacion) ? ubicacion : '';
-  const corteQ = useAlmacenCorte(id, filtro);
-  const existenciasQ = useAlmacenExistencias(id, filtro);
-  const devolucionesQ = useAlmacenDevoluciones(id);
+  const entregado = corteLista?.fechaCorte.slice(0, 16) ?? null;
+  // Sin corte cargado pero con la lectura de Maximo, se ve el último momento que se puede consultar.
+  const momento = consulta ?? entregado ?? (rango ? rango.hasta.slice(0, 16) : null);
+  const enConsulta = !!momento && momento !== entregado;
+  const ruta = enConsulta ? rutaConsulta(momento) : id ? rutaCorte(id) : null;
+  // En el corte entregado, un almacén que no está en él no filtra (como antes); en una consulta, un almacén sin saldo a esa
+  // fecha da vacío, para poder mover la fecha sin perder el filtro.
+  const ubicacionesCorte = corteLista?.ubicaciones ?? [];
+  const filtro = enConsulta || ubicacionesCorte.some((u) => u.clave === ubicacion || u.grupo === ubicacion) ? ubicacion : '';
+  const corteQ = useAlmacenCorte(ruta, filtro);
+  const existenciasQ = useAlmacenExistencias(ruta, filtro);
+  const devolucionesQ = useAlmacenDevoluciones(ruta);
+  // Las ubicaciones del corte que se ve: en una consulta, las que tienen saldo a esa fecha.
+  const ubicaciones = (enConsulta ? corteQ.data?.ubicaciones : ubicacionesCorte) ?? [];
+  /** Ir a un momento: el del corte entregado (o null) vuelve a él, y suelta un almacén elegido que no esté en él. */
+  const irA = (v: string | null) => {
+    const alEntregado = v === null || v === entregado;
+    setConsulta(alEntregado ? null : v);
+    if (alEntregado && ubicacion && !ubicacionesCorte.some((u) => u.clave === ubicacion || u.grupo === ubicacion)) setUbicacion('');
+  };
 
   const corte = corteQ.data;
   const filas = existenciasQ.data;
@@ -167,8 +286,9 @@ export default function AlmacenPage() {
   };
   // El alcance sale del filtro con el que se armaron los datos que se ven (mientras llega el nuevo, se ve el anterior, atenuado).
   const filtroDatos = corte?.filtro ?? '';
-  const alcance = corte ? (corte.almacen === 'TODOS' ? (filtroDatos ? (ubicaciones.find((u) => u.clave === filtroDatos) ? `Almacén ${filtroDatos}` : filtroDatos) : 'Todos los almacenes') : `Almacén ${corte.almacen}`) : '';
-  const cambiando = corteQ.isPlaceholderData || existenciasQ.isPlaceholderData;
+  // Un grupo se nombra tal cual; un almacén, aunque no tenga saldo a la fecha de una consulta, con «Almacén».
+  const alcance = corte ? (corte.almacen === 'TODOS' ? (filtroDatos ? (GRUPOS_ALMACEN.includes(filtroDatos) ? filtroDatos : `Almacén ${filtroDatos}`) : 'Todos los almacenes') : `Almacén ${corte.almacen}`) : '';
+  const cambiando = corteQ.isPlaceholderData || existenciasQ.isPlaceholderData || devolucionesQ.isPlaceholderData;
 
   const pestanas: { id: Pestana; texto: string }[] = [
     { id: 'inventario', texto: 'Inventario' },
@@ -186,7 +306,14 @@ export default function AlmacenPage() {
             {corte && (
               <>
                 <span className="px-2.5 py-1 text-xs font-medium rounded-full bg-gray-100 text-[#424846]">Versión {corte.versionReporte}</span>
-                {corte.revision === 'aceptado' ? (
+                {corte.consulta ? (
+                  <span
+                    className="px-2.5 py-1 text-xs font-medium rounded-full bg-[#222D59]/10 text-[#222D59]"
+                    title="Calculada en la plataforma con la lectura de Maximo cargada; no se ha revisado contra un reporte de Contabilidad de esta fecha"
+                  >
+                    Consulta calculada al momento
+                  </span>
+                ) : corte.revision === 'aceptado' ? (
                   <span className="px-2.5 py-1 text-xs font-medium rounded-full bg-[#52AF32]/15 text-[#2f6b1c]">Aceptado por Contabilidad</span>
                 ) : (
                   <span className="px-2.5 py-1 text-xs font-medium rounded-full bg-[#DFA922]/20 text-[#7a5b0c]">En revisión con Contabilidad</span>
@@ -202,15 +329,21 @@ export default function AlmacenPage() {
         </div>
         {corte && (
           <ExportExcelButton
-            path={`/almacen/cortes/${corte.id}/excel`}
+            path={corte.consulta ? `${rutaConsulta(corte.fechaCorte.slice(0, 16))}/excel` : `${rutaCorte(corte.id)}/excel`}
             filename={corte.archivo.nombre}
             label="Descargar Excel"
-            title="Descarga el Excel del reporte tal como se entregó a Contabilidad"
+            // Mientras llega el corte nuevo, lo que se ve es el anterior: su Excel no es el que se eligió.
+            disabled={cambiando}
+            title={
+              corte.consulta
+                ? 'Genera el Excel del inventario a esa fecha y hora; tarda unos segundos'
+                : 'Descarga el Excel del reporte tal como se entregó a Contabilidad'
+            }
           />
         )}
       </div>
 
-      {cortesQ.isLoading ? (
+      {cortesQ.isLoading || (cortes.length === 0 && rangoQ.isLoading) ? (
         <div className="bg-white rounded-lg shadow">
           <Spinner />
         </div>
@@ -218,16 +351,19 @@ export default function AlmacenPage() {
         <p className="bg-white rounded-lg shadow p-8 text-center text-red-600">
           No se pudo cargar el inventario: {errorText(cortesQ.error, 'intenta de nuevo')}
         </p>
-      ) : cortes.length === 0 ? (
+      ) : cortes.length === 0 && !rango ? (
         <div className="bg-white rounded-lg shadow p-10 text-center space-y-1">
           <p className="font-medium text-[#424846]">Todavía no hay un inventario al corte cargado</p>
           <p className="text-sm text-gray-500">Aparece aquí cuando Contabilidad dé el visto bueno al reporte.</p>
         </div>
       ) : (
         <>
-          {/* Corte y almacén */}
+          {/* Fecha y hora del corte, y almacén */}
           <div className="bg-white p-4 rounded-lg shadow space-y-3">
-            <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+              {rango && momento && (
+                <FiltroFecha valor={momento} desde={rango.desde} hasta={rango.hasta} onChange={irA} />
+              )}
               {cortes.length > 1 && (
                 <label className="flex items-center gap-2 text-sm text-gray-600">
                   Corte:
@@ -235,6 +371,7 @@ export default function AlmacenPage() {
                     value={id ?? ''}
                     onChange={(e) => {
                       setElegido(e.target.value);
+                      setConsulta(null);
                       setUbicacion('');
                     }}
                     className={SELECT}
@@ -252,6 +389,20 @@ export default function AlmacenPage() {
                 <div className="w-4 h-4 border-2 border-[#52AF32] border-t-transparent rounded-full animate-spin" aria-label="Cargando" />
               )}
             </div>
+            {rango && (
+              <p className="text-xs text-gray-500">
+                Se puede ver cualquier momento del {fechaCorta(rango.desde)} al {fechaCorteLarga(rango.hasta)}, hasta donde llega la lectura de Maximo cargada en la
+                plataforma.
+                {enConsulta && entregado && (
+                  <>
+                    {' '}
+                    <button type="button" onClick={() => irA(null)} className="font-medium text-[#222D59] underline hover:text-[#52AF32]">
+                      Volver al corte entregado ({fechaCorteLarga(`${entregado}:00`)})
+                    </button>
+                  </>
+                )}
+              </p>
+            )}
             {corte && <p className="text-xs text-gray-500 border-t border-gray-100 pt-3">Fuente: {corte.fuente}</p>}
           </div>
 
@@ -265,6 +416,36 @@ export default function AlmacenPage() {
             </p>
           ) : (
             <div className={`space-y-6 transition-opacity ${cambiando ? 'opacity-60 pointer-events-none' : ''}`} aria-busy={cambiando}>
+              {/* Una consulta: de dónde sale y lo que el cálculo deja en negativo */}
+              {corte.consulta && (
+                <div className="rounded-lg border border-[#222D59]/20 bg-[#222D59]/5 p-4 text-sm text-[#222D59] space-y-2">
+                  <p>
+                    <span className="font-semibold">Consulta calculada al momento</span> con la lectura de Maximo cargada en la plataforma. Usa las mismas reglas que el
+                    reporte entregado, pero no se ha revisado contra un reporte de Contabilidad de esta fecha.
+                  </p>
+                  {corte.consulta.negativos.length > 0 && (
+                    <details>
+                      <summary className="cursor-pointer">
+                        A esta fecha, el cálculo deja {corte.consulta.negativos.length.toLocaleString('es-MX')}{' '}
+                        {corte.consulta.negativos.length === 1 ? 'artículo-almacén' : 'artículos-almacén'} con saldo negativo: no entran en el inventario.
+                      </summary>
+                      <p className="mt-1 text-xs">
+                        El saldo se calcula desde la lectura de Maximo hacia atrás, y casi siempre es una salida capturada días o meses después con una fecha real
+                        anterior a la llegada del material. Van en la hoja «Saldos negativos» del Excel.
+                      </p>
+                      <ul className="mt-1 list-disc pl-5 text-xs">
+                        {corte.consulta.negativos.slice(0, 20).map((x) => (
+                          <li key={`${x.almacen}|${x.parte}`}>
+                            {x.parte} en {x.almacen}: {cantidad(x.saldo)} {x.unidad}
+                            {x.descripcion ? ` · ${x.descripcion}` : ''}
+                          </li>
+                        ))}
+                        {corte.consulta.negativos.length > 20 && <li>y {(corte.consulta.negativos.length - 20).toLocaleString('es-MX')} más (en el Excel)</li>}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              )}
               {/* Totales del filtro. Cuatro columnas solo en pantallas anchas: a 1280 los importes no caben */}
               <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-4">
                 <KpiCard title="Valor con el tipo de cambio del día" value={pesos(corte.totales.pesos)} subtitle="El del día de cada entrada; solo lo que tiene costo" color="green" />
@@ -412,7 +593,12 @@ export default function AlmacenPage() {
                     No se pudieron cargar las devoluciones: {errorText(devolucionesQ.error, 'intenta de nuevo')}
                   </p>
                 ) : (
-                  <AlmacenDevoluciones key={`${corte.id}|${filtroDatos}`} datos={devoluciones} almacenes={almacenesFiltro} />
+                  <AlmacenDevoluciones
+                    key={`${corte.id}|${filtroDatos}`}
+                    datos={devoluciones}
+                    almacenes={almacenesFiltro}
+                    desde={inicioMesAnterior(corte.fechaCorte)}
+                  />
                 ))}
             </div>
           )}

@@ -226,7 +226,7 @@ export default function AlmacenExistencias({ filas }: { filas: AlmacenExistencia
                         {f.herramienta && (
                           <span
                             className="px-2 py-0.5 text-xs rounded-full bg-[#DFA922]/15 text-[#8a6a10]"
-                            title={f.enSuInventario === false ? 'No viene en su reporte INVENTARIO AL CORTE; sí en su FIFO' : undefined}
+                            title={f.enSuInventario === false ? 'No viene en su reporte INVENTARIO AL CORTE del 9-nov' : undefined}
                           >
                             Herramienta
                           </span>

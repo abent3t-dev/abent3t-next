@@ -9,7 +9,8 @@ import type { AlmacenDevoluciones as Datos } from '@/types/almacen';
 
 /**
  * Almacén — las devoluciones al almacén sin orden de trabajo ni salida ligada,
- * del 1-oct-2026 al corte (Mariana, 25-nov): cuántas, cuándo, de qué artículos,
+ * del día 1 del mes anterior al corte hasta el corte (en el del 9-nov, del
+ * 1-oct-2026; Mariana, 25-nov): cuántas, cuándo, de qué artículos,
  * cuánto valen a costo de compra y qué llama la atención de cada artículo. Son
  * las hojas "Devoluciones sin OT" y "Devoluciones por artículo" del Excel.
  * Respeta el filtro de almacén de la página; la serie por mes es de todas.
@@ -36,7 +37,8 @@ function Dato({ titulo, valor, ayuda }: { titulo: string; valor: string; ayuda?:
   );
 }
 
-export default function AlmacenDevoluciones({ datos, almacenes }: { datos: Datos; almacenes: string[] | null }) {
+/** `desde`: el inicio del periodo, ya con formato ('1-oct-2026'). */
+export default function AlmacenDevoluciones({ datos, almacenes, desde }: { datos: Datos; almacenes: string[] | null; desde: string }) {
   const [buscar, setBuscar] = useState('');
   const [almacen, setAlmacen] = useState('');
   const [marca, setMarca] = useState('');
@@ -100,7 +102,9 @@ export default function AlmacenDevoluciones({ datos, almacenes }: { datos: Datos
   if (!delFiltro.length)
     return (
       <div className="bg-white rounded-lg shadow p-10 text-center text-gray-500">
-        {datos.lineas.length ? 'En este almacén no hubo devoluciones sin orden de trabajo del 1-oct al corte' : 'Este corte no trae devoluciones'}
+        {datos.lineas.length
+          ? `En este almacén no hubo devoluciones sin orden de trabajo del ${desde} al corte`
+          : `Del ${desde} al corte no hubo devoluciones sin orden de trabajo`}
       </div>
     );
 
@@ -122,7 +126,7 @@ export default function AlmacenDevoluciones({ datos, almacenes }: { datos: Datos
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <div className="bg-white p-4 rounded-lg shadow">
           <h3 className="text-lg font-semibold text-[#424846]">Por día</h3>
-          <p className="text-sm text-gray-500">Líneas de devolución, del 1-oct al corte</p>
+          <p className="text-sm text-gray-500">Líneas de devolución, del {desde} al corte</p>
           <BarChart
             data={porDia}
             dataKey="lineas"

@@ -29,10 +29,28 @@ export function fechaHora(f: string | null): string {
   return `${fechaCorta(f)} ${f.slice(11, 16)}`;
 }
 
-/** '2026-11-09T08:00:00' → '9 de noviembre de 2026 a las 8:00'. */
+/** Una hora del día (0 a 23) como la dicen en Contabilidad: 15 → '3 p. m.'. */
+export function horaDoce(h: number): string {
+  return `${h % 12 || 12} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+}
+
+/** '2026-10-05T15:50:00' → '3:50 p. m.' */
+export function horaCorte(f: string): string {
+  const h = Number(f.slice(11, 13));
+  return `${h % 12 || 12}:${f.slice(14, 16)} ${h < 12 ? 'a. m.' : 'p. m.'}`;
+}
+
+/** '2026-11-09T08:00:00' → '9 de noviembre de 2026 a las 8:00 a. m.' */
 export function fechaCorteLarga(f: string): string {
-  const hora = `${Number(f.slice(11, 13))}:${f.slice(14, 16)}`;
-  return `${Number(f.slice(8, 10))} de ${MESES_LARGOS[Number(f.slice(5, 7)) - 1]} de ${f.slice(0, 4)} a las ${hora}`;
+  return `${Number(f.slice(8, 10))} de ${MESES_LARGOS[Number(f.slice(5, 7)) - 1]} de ${f.slice(0, 4)} a las ${horaCorte(f)}`;
+}
+
+/** '2026-11-09T08:00:00' → '1-oct-2026': desde cuándo van las devoluciones sin OT de un corte (el día 1 del mes anterior). */
+export function inicioMesAnterior(f: string): string {
+  const y = Number(f.slice(0, 4)),
+    m = Number(f.slice(5, 7));
+  const [a, b] = m === 1 ? [y - 1, 12] : [y, m - 1];
+  return `1-${MESES[b - 1]}-${a}`;
 }
 
 const PESOS = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', minimumFractionDigits: 2, maximumFractionDigits: 2 });
