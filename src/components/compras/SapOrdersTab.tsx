@@ -73,6 +73,11 @@ import type { ColumnConfigs } from '@/lib/column-filters';
  * Pedido de Ingrid (2026-12-01): columna "Descripción" con filtro, en la
  * búsqueda y en el Excel, como en Órdenes Maximo. La arma el api: la de la
  * PO de Maximo (migradas), los Comentarios o la de la primera línea.
+ *
+ * Decisión de Alex (2026-12-01): la OC que se capturó a mano con la PO solo
+ * en los Comentarios («PO104954 - No Migro») también es "Migrada de Maximo"
+ * (la liga el api, mapper de SAP 1.4.0); los textos ya no dicen "creada por
+ * la integración".
  */
 
 const ORIGIN_OPTIONS: Array<{ value: 'sap' | 'maximo' | ''; label: string }> = [
@@ -120,7 +125,7 @@ function OriginBadge({ po }: { po: SapPurchaseOrder }) {
       }`}
       title={
         exists
-          ? `OC creada en SAP por la integración desde Maximo (PO ${po.maximo_ponum}). En los totales combinados se cuenta una sola vez.`
+          ? `OC ligada a la PO ${po.maximo_ponum} de Maximo (la creó la integración o se capturó a mano con la PO en la referencia o en los Comentarios). En los totales combinados se cuenta una sola vez, del lado de Maximo, mientras la PO siga viva allá.`
           : `Referencia a Maximo (${po.maximo_ponum}) que no existe en el staging de Maximo: se cuenta como OC de SAP.`
       }
     >
@@ -423,9 +428,9 @@ export default function SapOrdersTab({
         <ActiveColumnFilters cf={cf} columns={COLUMNS} />
         {summaryQ.data && summaryQ.data.migradas.total > 0 && (
           <p className="text-xs text-gray-600">
-            {summaryQ.data.migradas.total.toLocaleString('es-MX')} OC creadas desde Maximo
+            {summaryQ.data.migradas.total.toLocaleString('es-MX')} OC ligadas a una PO de Maximo
             {summaryQ.data.migradas.en_maximo < summaryQ.data.migradas.total
-              ? ` (${summaryQ.data.migradas.en_maximo.toLocaleString('es-MX')} existen en Maximo; el resto son referencias manuales)`
+              ? ` (${summaryQ.data.migradas.en_maximo.toLocaleString('es-MX')} existen en Maximo; el resto citan una PO que no está allá)`
               : ''}
             . El export con &quot;Migradas de Maximo&quot; sirve como lista de revisión.
           </p>
@@ -460,8 +465,8 @@ export default function SapOrdersTab({
                     <tr>
                       <FilterTh column="numero" className="px-3 py-3">Número</FilterTh>
                       <FilterTh column="descripcion" className="px-3 py-3" title="La de la PO de Maximo en las migradas; en las demás, los Comentarios de la OC o, si no dicen qué se compra, la de su primera línea">Descripción</FilterTh>
-                      <FilterTh column="po_maximo" className="px-3 py-3" title="PO de Maximo de las OC que la integración creó en SAP">PO Maximo</FilterTh>
-                      <FilterTh column="origen" className="px-3 py-3" title="SAP: capturada en SAP. Migrada de Maximo: creada por la integración con el PO de Maximo">Origen</FilterTh>
+                      <FilterTh column="po_maximo" className="px-3 py-3" title="PO de Maximo de la OC: la de la integración, la de su referencia o la anotada en sus Comentarios">PO Maximo</FilterTh>
+                      <FilterTh column="origen" className="px-3 py-3" title="SAP: capturada en SAP. Migrada de Maximo: ligada a su PO de Maximo (integración, referencia o Comentarios)">Origen</FilterTh>
                       <FilterTh column="proveedor" className="px-3 py-3">Proveedor</FilterTh>
                       <FilterTh column="solicitante" className="px-3 py-3">Solicitante</FilterTh>
                       <FilterTh column="comprador" className="px-3 py-3" title="SAP no registra comprador en sus OC: la migrada muestra el de Maximo y las demás quién la capturó">Comprador</FilterTh>
