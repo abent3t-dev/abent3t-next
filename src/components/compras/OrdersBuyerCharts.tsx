@@ -42,6 +42,14 @@ import type {
  * perfil de la plataforma (Compras → Roles). Usa la misma consulta que las
  * tarjetas (useOrdersKpis): una sola petición.
  *
+ * Reunión con Ingrid del 16-dic ("no hay forma de que Jorge hubiera colocado
+ * menos dinero de lo que ahorró… no hay como una proporción"): N1 ya no pone
+ * las dos barras lado a lado con dos escalas (el ahorro iba en el eje
+ * derecho y su barra podía salir más alta que la del adjudicado). Son dos
+ * gráficas, una arriba de la otra, con las mismas personas en el mismo
+ * orden: "Monto adjudicado" y "Ahorro", cada una con su título y su escala;
+ * arriba de cada barra va su monto y, en el ahorro, su % sobre lo adjudicado.
+ *
  * O3 (2026-10-26, Ingrid: "solo debería salir Ana, Jorge, Diana y yo"):
  * solo personas compradoras, y al final, en gris, "Sin comprador
  * identificado" y "OC de contrato" (`grupo`). En Maximo el comprador es el de
@@ -221,14 +229,18 @@ function AdjudicadoAhorroCard({ kpis, year }: { kpis: OrdersKpis | undefined; ye
   const totalAhorro = kpis ? mxn(kpis.ahorro.por_moneda) : undefined;
   const desde = kpis?.ahorro.desde;
   const hint = [
-    'Por persona: el monto adjudicado (OC no canceladas del periodo, sin IVA: la suma de sus líneas; las OC sin subtotal se cuentan aparte, nunca como 0) y, al lado, el ahorro capturado (SAP: U_Imp_ahorro; Maximo: AB_AHORRO), en su propio eje (el derecho) porque es mucho menor. Arriba del ahorro, el % sobre lo adjudicado.',
+    'Dos gráficas con las mismas personas en el mismo orden, cada una con su escala: arriba el monto adjudicado (OC no canceladas del periodo, sin IVA: la suma de sus líneas; las OC sin subtotal se cuentan aparte, nunca como 0) y abajo el ahorro capturado (SAP: U_Imp_ahorro; Maximo: AB_AHORRO). Las alturas se comparan dentro de cada gráfica, no entre las dos: la proporción de cada persona es el % arriba de su ahorro.',
     'En MXN, de mayor a menor adjudicado; las otras monedas van aparte, sin convertir. Las OC migradas de Maximo a SAP cuentan una vez.',
     'La suma de las barras (con "Sin comprador identificado" y "OC de contrato", en gris al final) es el total de Órdenes sin IVA del tablero (adjudicado) y la tarjeta Ahorro acumulado (ahorro).',
     reglaComprador(kpis),
   ].join('\n');
-  // con muchas personas, la gráfica se desplaza en lugar de apretar las barras
+  // con muchas personas, las gráficas se desplazan juntas en lugar de apretar las barras
   const anchoMinimo = Math.max(0, barras.length * 96);
   const sinDatos = kpis && !kpis.adjudicado?.disponible && !kpis.ahorro.disponible;
+  const conAhorro = barras.some((x) => x.ahorro > 0);
+  // sin ahorro: "$0" y sin barra (la barra mínima de 2 px parecería un poco de ahorro)
+  const etiquetaAhorro = (x: AdjBar) =>
+    x.ahorro !== 0 && x.adjudicado > 0 ? `${ejeMxn(x.ahorro)} · ${pct(x.ahorro, x.adjudicado)}` : ejeMxn(x.ahorro);
 
   return (
     <div className="bg-white p-4 rounded-lg shadow border-l-4 border-[#DFA922] min-w-0">
@@ -252,45 +264,54 @@ function AdjudicadoAhorroCard({ kpis, year }: { kpis: OrdersKpis | undefined; ye
       ) : (
         <>
           {barras.length > 0 && (
-            <>
-              <p className="text-xs text-gray-500 mt-0.5">
-                MXN sin IVA, de mayor a menor monto adjudicado. El ahorro va en el eje derecho (dorado) y, arriba de su
-                barra, el % sobre lo adjudicado.
-              </p>
-              <div className="overflow-x-auto">
-                <div style={{ minWidth: anchoMinimo }}>
+            // 16-dic: dos gráficas, nunca dos escalas lado a lado; un solo
+            // contenedor desplazable para que cada persona quede alineada
+            <div className="overflow-x-auto">
+              <div style={{ minWidth: anchoMinimo }}>
+                <p className="mt-2 text-sm font-semibold text-[#222D59]">
+                  Monto adjudicado
+                  <span className="ml-2 text-xs font-normal text-gray-500">MXN sin IVA, de mayor a menor</span>
+                </p>
+                <BarChart
+                  data={barras}
+                  dataKey="adjudicado"
+                  xAxisKey="nombre"
+                  colors={barras.map((x) => (enGris(x.c) ? GRIS : AZUL))}
+                  barLabel={(x) => (x.adjudicado > 0 ? ejeMxn(x.adjudicado) : '')}
+                  formatValue={ejeMxn}
+                  height={290}
+                  maxLabelLength={26}
+                  xLabelAngle={-30}
+                  xAxisHeight={96}
+                  marginBottom={8}
+                  tooltip={(x) => <TooltipAdjudicado x={x} />}
+                />
+                <p className="mt-3 text-sm font-semibold text-[#8a6a10]">
+                  Ahorro
+                  <span className="ml-2 text-xs font-normal text-gray-500">
+                    MXN, con su propia escala; arriba de cada barra, el ahorro y su % sobre lo adjudicado
+                  </span>
+                </p>
+                {conAhorro ? (
                   <BarChart
                     data={barras}
-                    dataKey="adjudicado"
+                    dataKey="ahorro"
                     xAxisKey="nombre"
-                    series={[
-                      {
-                        dataKey: 'adjudicado',
-                        name: 'Monto adjudicado',
-                        color: AZUL,
-                        colors: barras.map((x) => (enGris(x.c) ? GRIS : AZUL)),
-                      },
-                      {
-                        dataKey: 'ahorro',
-                        name: 'Ahorro',
-                        color: DORADO,
-                        colors: barras.map((x) => (enGris(x.c) ? GRIS_CLARO : DORADO)),
-                        label: (x) => (x.ahorro > 0 && x.adjudicado > 0 ? pct(x.ahorro, x.adjudicado) : ''),
-                        // el ahorro es mucho menor que lo adjudicado: con un solo
-                        // eje su barra no se ve; el % va arriba de la barra
-                        axis: 'right',
-                      },
-                    ]}
+                    colors={barras.map((x) => (x.ahorro === 0 ? 'transparent' : enGris(x.c) ? GRIS_CLARO : DORADO))}
+                    barLabel={etiquetaAhorro}
                     formatValue={ejeMxn}
-                    height={380}
+                    height={290}
                     maxLabelLength={26}
                     xLabelAngle={-30}
                     xAxisHeight={96}
+                    marginBottom={8}
                     tooltip={(x) => <TooltipAdjudicado x={x} />}
                   />
-                </div>
+                ) : (
+                  <p className="text-xs text-gray-500 italic">Sin ahorro capturado en MXN en el periodo.</p>
+                )}
               </div>
-            </>
+            </div>
           )}
           {otras.length > 0 && (
             <div className="mt-2 space-y-0.5 text-xs text-gray-600">

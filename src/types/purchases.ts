@@ -562,6 +562,11 @@ export interface MaximoContract extends SupplierFields {
   has_contract: boolean;
   /** I8 (2026-09-30): alguna OC vigente de Maximo usa esta PR. */
   has_po?: boolean;
+  /**
+   * Pedido de Ingrid (2026-12-16), en Solicitudes: las RQ de la PR por sus
+   * OC; vacío = sin RQ ligada (ausente con el api anterior).
+   */
+  rq_nums?: string[];
   last_changed_at: string | null;
   last_seen_at: string;
   raw?: unknown;

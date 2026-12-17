@@ -45,6 +45,11 @@ import type { ColumnConfigs } from '@/lib/column-filters';
  * llegada a Compras); con contrato, su estatus va en el title. Las PR en
  * aprobación (WAPPR) todavía no llegan a Compras: se cuentan aparte y se ven
  * con `en_aprobacion`.
+ *
+ * Reunión con Ingrid del 16-dic ("¿se puede poner la RQ aquí al lado y, si no
+ * tiene, se deja vacío?"): columna "RQ" junto a la PR, con su filtro y en el
+ * Excel. La liga es por la OC (la PR en las líneas de la OC y la OC en las de
+ * la RQ); una PR con RQ pero todavía sin OC sale vacía.
  */
 
 const formatMoney = (amount: number | null, currency: string | null) => {
@@ -65,6 +70,7 @@ const PAGE_SIZE = 15;
 // del API): `estatus_pr` y las fechas y días son los DE LA PR
 const COLUMNS: ColumnConfigs = {
   pr: { label: 'PR', type: 'text' },
+  rq: { label: 'RQ', type: 'text', emptyLabel: '(Sin RQ)' },
   estatus_pr: {
     label: 'Estatus de la PR',
     type: 'text',
@@ -368,6 +374,7 @@ export default function MaximoRequestsTab({
                 <thead className="bg-[#424846]">
                   <tr>
                     <FilterTh column="pr">PR</FilterTh>
+                    <FilterTh column="rq" title="Solicitud de cotización (RQ) de la PR, por su OC. Vacía si no tiene o si todavía no hay OC">RQ</FilterTh>
                     <FilterTh column="estatus_pr" align="center" title="Estatus de la solicitud (PR) en Maximo; con contrato, el del contrato va en el tooltip">Estatus PR</FilterTh>
                     <FilterTh column="solicitud" align="center" title="Fecha de la PR en Maximo (ISSUEDATE)">F. Solicitud</FilterTh>
                     <FilterTh column="aprobacion" align="center" title="Primera aprobación de la PR (APPR): su llegada a Compras">F. Aprobación</FilterTh>
@@ -392,6 +399,15 @@ export default function MaximoRequestsTab({
                       >
                         <td className="px-4 py-3">
                           <span className="font-mono font-medium text-[#222D59]">{dash(pr.prnum)}</span>
+                        </td>
+                        <td className="px-4 py-3">
+                          {pr.rq_nums && pr.rq_nums.length > 0 ? (
+                            <span className="font-mono text-sm text-gray-900 leading-tight">
+                              {pr.rq_nums.map((rq) => (
+                                <span key={rq} className="block whitespace-nowrap">{rq}</span>
+                              ))}
+                            </span>
+                          ) : null}
                         </td>
                         <td className="px-4 py-3 text-center">
                           <span
@@ -444,7 +460,7 @@ export default function MaximoRequestsTab({
                   })}
                   {rows.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="px-4 py-8 text-center text-gray-500">
+                      <td colSpan={10} className="px-4 py-8 text-center text-gray-500">
                         No hay solicitudes de Maximo que coincidan con los filtros
                       </td>
                     </tr>
